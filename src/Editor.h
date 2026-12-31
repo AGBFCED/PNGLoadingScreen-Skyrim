@@ -136,6 +136,8 @@ struct Editor {
     std::vector<fs::path> files;
     std::string names;
     int index = 0, slot = 0, jump = 1, lastFrame = -1;
+    uint64_t nextScan = 0;
+    char registration[180]{};
     Tooltips::Entry draft;
     std::vector<std::vector<char>> buffers;
     bool dirty = false, drag = false;
@@ -188,12 +190,18 @@ struct Editor {
         try { preview.load(files[index],screen); }
         catch (...) { preview.clear(); }
     }
-    void refresh(bool apply) {
-        int previous = slot;
+    void refreshFiles(bool apply, std::vector<fs::path> discovered) {
+        const int previous = slot;
+        const bool changedFiles = files != discovered;
+        files = std::move(discovered);
+        nextScan = GetTickCount64() + 3000;
         bool valid = false;
         try { valid = xml.open(options.tooltipFile); }
         catch (...) { xml.tips = {}; }
-        files = findImages(options.folder,options.output);
+        unsigned added = 0;
+        using Save = SettingsFile::Save;
+        Save result = Save::ok;
+        if (valid && options.enabled) result = xml.addMissing(files,added);
         names.clear();
         int selected = 0;
         for (int i=0; i<int(files.size()); ++i) {
@@ -204,9 +212,25 @@ struct Editor {
             if (slotNumber(files[i].stem().native()) == previous) selected = i;
         }
         select(selected);
-        if (valid && apply) publish();
-        status = !valid ? "XML 형식이나 중복 번호를 확인하세요. 저장이 잠겼습니다." :
-                 apply ? "목록과 XML을 다시 읽었습니다." : "";
+        if (valid && options.enabled && result != Save::conflict && (apply || changedFiles || added)) publish();
+        if (!valid) status = "XML 형식이나 중복 번호를 확인하세요. 저장이 잠겼습니다.";
+        else if (result == Save::conflict) status = "XML이 외부에서 변경됐습니다. 다시 읽어 주세요.";
+        else if (result != Save::ok) status = "자동 등록 실패. XML 크기와 쓰기 권한을 확인하세요.";
+        else if (added) {
+            std::snprintf(registration,sizeof(registration),"%s %u%s","새 이미지",added,
+                          "개를 XML에 자동 등록했습니다. 빈 문구는 게임 설명을 사용합니다.");
+            status = registration;
+        } else status = apply ? "목록과 XML을 다시 읽었습니다." : "";
+    }
+    void refresh(bool apply) {
+        refreshFiles(apply,findImages(options.folder,options.output));
+    }
+    // Only scan while the XML page is visible. Never discard an unsaved draft.
+    void checkFolder(uint64_t now) {
+        if (!options.enabled || dirty || now < nextScan) return;
+        nextScan = now + 3000;
+        auto discovered = findImages(options.folder,options.output);
+        if (files != discovered) refreshFiles(true,std::move(discovered));
     }
     void save() {
         if (!slot || !xml.writable) return;
@@ -367,6 +391,7 @@ struct Editor {
         lastFrame = now;
         if (reopen && !dirty) refresh(false);
         else if (reopen && slot) preview.load(files[index],screen);
+        else checkFolder(GetTickCount64());
         char title[120];
         std::snprintf(title,sizeof(title),"%s   %u x %u     |     %zu%s","출력",
                       screen.width,screen.height,files.size(),"개 파일");

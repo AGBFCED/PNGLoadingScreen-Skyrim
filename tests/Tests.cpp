@@ -207,13 +207,13 @@ void checkExports() {
     se::Interface api{0, se::runtime, 0, 0, [](se::u32 id) -> void* { return id == 5 ? &bus : nullptr; },
                       []() { return 7u; }};
     auto version = reinterpret_cast<const se::VersionData*>(GetProcAddress(dll,"SKSEPlugin_Version"));
-    CHECK(version && version->dataVersion == 1 && version->pluginVersion == 0xB00);
+    CHECK(version && version->dataVersion == 1 && version->pluginVersion == 0xB01);
     CHECK(!std::strcmp(version->name,"PNGLoadingScreen") && !version->independence && !version->independenceEx);
     CHECK(version->compatible[0]==0x01050610 && version->compatible[1]==0x01064920 && !version->compatible[2]);
     api.game = 0x01064920;
-    CHECK(load(&api) && query(&api,&info) && info.version == 0xB00);
+    CHECK(load(&api) && query(&api,&info) && info.version == 0xB01);
     api.game = se::runtime;
-    CHECK(query(&api, &info) && load(&api) && info.infoVersion == 1 && info.version == 0xB00);
+    CHECK(query(&api, &info) && load(&api) && info.infoVersion == 1 && info.version == 0xB01);
     for (auto other : {0u,0x01064921u,0x010649b1u,0x01062800u,0x01070680u}) {
         api.game = other;
         CHECK(!query(&api, &info) && !load(&api));
@@ -258,6 +258,67 @@ void checkCapacity(const fs::path& all) {
     auto line = tips.pick("1000.GIF",rng);
     CHECK(line && last.lines.front()==line && !tips.pick("1001.png",rng) && !tips.pick("0001.png",rng));
     std::puts("PASS: 1000 mixed slots, numeric order, PNG priority, large XML, layout and tip round-trip");
+}
+
+void checkRegistration(const fs::path& dir) {
+    using Save = SettingsFile::Save;
+    fs::create_directories(dir);
+    const auto path = dir / L"Tooltips.xml";
+    const auto backup = dir / L"Tooltips.xml.bak";
+    const auto img = dir / "Images";
+    const std::vector<fs::path> files{img/"1000.gif",img/"001.PNG",img/"002.gif",img/"002.png",img/"000.gif"};
+    EditorFile x;
+    unsigned n = 99;
+    CHECK(x.open(path) && x.addMissing({},n)==Save::ok && n==0 && !fs::exists(path));
+    CHECK(x.addMissing(files,n)==Save::ok && n==3 && !fs::exists(backup));
+    CHECK(x.tips.entries[1].ordinal==1 && x.tips.entries[2].ordinal==2 && x.tips.entries[1000].ordinal==3);
+    CHECK(!x.tips.configured && x.tips.entries[2].inherited && x.tips.entries[2].speed==100);
+    auto bytes = *SettingsFile::read(path);
+    auto when = fs::last_write_time(path);
+    CHECK(x.open(path) && x.addMissing(files,n)==Save::ok && n==0);
+    CHECK(*SettingsFile::read(path)==bytes && fs::last_write_time(path)==when && !fs::exists(backup));
+
+    const std::string before = "\xef\xbb\xbf<Tooltips chance='36'>\n<!-- <Image id='002'/> -->\n"
+        "<Image id='001' speed='170' fit='OFF' position='right' extra='>'><Tip><![CDATA[한글 <Image/>]]></Tip></Image>\n"
+        "<Image id='499' chance='15'/>\n";
+    const std::string end = "</Tooltips>\n<!-- </Tooltips> -->";
+    std::ofstream(path,std::ios::binary) << before << end;
+    CHECK(x.open(path) && x.addMissing(files,n)==Save::ok && n==2);
+    bytes = *SettingsFile::read(path);
+    CHECK(bytes.starts_with(before) && bytes.ends_with(end) && bytes.find('\r')==bytes.npos);
+    CHECK(SettingsFile::read(backup)==before+end);
+    CHECK(x.tips.entries[499].chance==15 && x.tips.entries[1].speed==170 && !x.tips.entries[1].layout.fit);
+    CHECK(x.tips.entries[1].lines.front()=="한글 <Image/>" && x.tips.entries[2].chance==36);
+    std::mt19937 random(1);
+    CHECK(!x.tips.pick("002.gif",random) && x.tips.entries[2].layout.fit);
+    CHECK(x.addMissing({img/"001.png"},n)==Save::ok && !n && SettingsFile::read(backup)==before+end);
+    auto entry=x.tips.entries[2];
+    entry.lines={"새로 입력한 문구"};
+    entry.speed=75;
+    CHECK(x.save(2,entry)==Save::ok && x.open(path) && x.tips.entries[2].lines==entry.lines);
+    CHECK(x.addMissing(files,n)==Save::ok && !n && x.tips.entries[2].speed==75);
+    std::ofstream(path) << "<Tooltips chance='12'/>";
+    CHECK(x.addMissing({img/"998.gif"},n)==Save::conflict && !n);
+    CHECK(SettingsFile::read(path)=="<Tooltips chance='12'/>");
+    CHECK(x.open(path) && x.addMissing(files,n)==Save::ok && n==3 && x.tips.entries[2].chance==12);
+    for (std::string malformed : {"", "<Tooltips>", "<Tooltips><Image id='001'/><Image id='001'/></Tooltips>"}) {
+        std::ofstream(path,std::ios::binary) << malformed;
+        CHECK(!x.open(path) && x.addMissing(files,n)==Save::invalid && !n);
+        CHECK(SettingsFile::read(path)==malformed);
+    }
+    std::ofstream(path) << "<Tooltips/>";
+    CHECK(x.open(path));
+    auto held = CreateFileW(backup.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    CHECK(held!=INVALID_HANDLE_VALUE);
+    CHECK(x.addMissing(files,n)==Save::io && !n && SettingsFile::read(path)=="<Tooltips/>");
+    CloseHandle(held);
+
+    const auto all = fs::absolute("build/test-data-1000/all");
+    auto slots=findImages(all);
+    CHECK(slots.size()==1000 && x.addMissing(slots,n)==Save::ok && n==1000);
+    CHECK(SettingsFile::read(backup)=="<Tooltips/>" && x.open(path));
+    CHECK(x.tips.entries[1000].ordinal==1000 && !x.tips.duplicates && !x.tips.configured);
+    std::puts("PASS: auto-registration, comments, backups, no-op, conflict, I/O failure and 1000-slot batch");
 }
 
 void checkUnified() {
@@ -657,6 +718,35 @@ void checkEditor(ID3D11Device* device) {
     CHECK(x.save(3,fresh)==EditorFile::Save::ok && x.tips.entries[3].defined);
     CHECK(x.tips.entries[3].chance==0 && x.tips.entries[3].inherited && x.tips.entries[3].lines.empty());
     CHECK(x.save(3,entry)==EditorFile::Save::ok && x.tips.entries[3].lines==entry.lines);
+    // Simulate a new slot appearing in the live menu. Preserve edits until cancellation.
+    const auto live=dir/("watch-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
+    fs::create_directories(live/"Images");
+    e.options.folder=live/"Images";
+    e.options.tooltipFile=live/"Tooltips.xml";
+    fixture(e.options.folder/"008.png");
+    e.refresh(false);
+    CHECK(e.xml.tips.entries[8].defined && e.slot==8 && !e.dirty);
+    CHECK(updates.exchange(nullptr)->tips.entries[8].defined);
+    e.changed();
+    gifFixture(e.options.folder/"009.gif");
+    e.checkFolder(e.nextScan);
+    CHECK(e.dirty && e.files.size()==1 && !updates.load());
+    e.refresh(false);
+    CHECK(e.files.size()==2 && e.slot==8 && e.xml.tips.entries[9].defined);
+    CHECK(updates.exchange(nullptr)->files.size()==2);
+    fixture(e.options.folder/"010.png");
+    e.checkFolder(e.nextScan);
+    CHECK(e.files.size()==3 && e.xml.tips.entries[10].defined && e.slot==8);
+    CHECK(updates.exchange(nullptr)->tips.entries[10].defined);
+    e.checkFolder(e.nextScan);
+    CHECK(!updates.load());
+    e.options.enabled=false;
+    fixture(e.options.folder/"011.png");
+    const auto untouched=SettingsFile::read(e.options.tooltipFile);
+    e.refresh(true);
+    CHECK(!updates.load() && SettingsFile::read(e.options.tooltipFile)==untouched);
+    e.preview.clear();
+    std::puts("PASS: XML page open, live discovery, draft protection, disabled mode");
     std::puts("PASS: framework mock, PNG/GIF previews, selection, placement, pause, UTF-8 edit, XML backup and conflict guard");
 }
 
@@ -890,6 +980,25 @@ void checkRenderer(Options opt, const fs::path& realImage = {}, const fs::path& 
     auto start = [&](Options options) {
         return activate(chain.Get(), options, &draws, subscribe, &screens, table, opt.output != Output::fhd ? se::ae1170 : se::se97,upscaler);
     };
+    {
+        auto startup = opt;
+        startup.folder = fs::absolute("build/test-data-1000") /
+            ("startup-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
+        startup.tooltipFile = startup.folder/"Tooltips.xml";
+        fs::create_directories(startup.folder);
+        fixture(startup.folder/"018.png");
+        gifFixture(startup.folder/"1000.gif");
+        startup.enabled=false;
+        CHECK(!start(startup) && !fs::exists(startup.tooltipFile));
+        startup.enabled=true;
+        Player session;
+        CHECK(session.initialize(chain.Get(),startup,se::se97,false));
+        Tooltips stored;
+        CHECK(!session.editor.connected && stored.load(startup.tooltipFile));
+        CHECK(stored.entries[18].defined && stored.entries[1000].defined && !stored.configured);
+        CHECK(session.tips.entries[18].defined && session.tips.entries[1000].defined);
+        std::puts("PASS: enabled startup creates XML for numbered PNG/GIF without Menu Framework");
+    }
     auto invalid = opt;
     invalid.enabled = false;
     CHECK(!start(invalid));
@@ -902,6 +1011,11 @@ void checkRenderer(Options opt, const fs::path& realImage = {}, const fs::path& 
     auto display = reinterpret_cast<Display>(table[6]);
     auto player = active.load();
     CHECK(player->modelsSuppressed == minimize);
+    if (!upscaler) {
+        Tooltips onDisk;
+        CHECK(onDisk.load(opt.tooltipFile) && onDisk.entries[47].defined && onDisk.entries[47].lines.empty());
+        CHECK(player->tips.entries[47].defined && !onDisk.duplicates);
+    }
     player->releaseValue = MovieView::release;
     player->invokeValue = MovieView::invoke;
     MovieView view{methods};
@@ -1238,6 +1352,7 @@ int wmain(int argc, wchar_t** argv) {
               D3D11_SDK_VERSION,&device,nullptr,nullptr)));
         static Editor editor;
         static Updates channel;
+        editor.options.enabled = false; // Standalone preview must never edit its input.
         editor.options.folder = fs::path(argv[2]) / "Images";
         editor.options.tooltipFile = fs::path(argv[2]) / "Tooltips.xml";
         editor.screen = {2560,1440,DXGI_FORMAT_R8G8B8A8_UNORM};
@@ -1304,7 +1419,11 @@ int wmain(int argc, wchar_t** argv) {
         checkRenderer(options,{},{},true);
         return 0;
     }
-    if (!wcscmp(argv[1], L"on")) checkCapacity(fs::absolute(L"build/test-data-1000/all"));
+    if (!wcscmp(argv[1], L"on")) {
+        checkCapacity(fs::absolute(L"build/test-data-1000/all"));
+        checkRegistration(fs::absolute("build/test-data-1000") /
+            ("registration-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())));
+    }
     if (!wcscmp(argv[1], L"legacy")) {
         auto data = fs::absolute(L"build/test-data-1000");
         std::ofstream(data / "SKSE/Plugins/PNGLoadingScreen.ini", std::ios::app) << "TooltipRenderer=OVERLAY\n";

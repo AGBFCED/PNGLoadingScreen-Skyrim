@@ -2,6 +2,7 @@
 <!-- 모든 화면 크기에서 PNG와 GIF가 같은 번호를 공유합니다. 001~999는 세 자리, 1000만 네 자리로 씁니다. -->
 <!-- chance는 0~100 사이의 정수입니다. 0은 기본 설명, 100은 항상 커스텀 설명입니다. -->
 <!-- Image에 chance가 없으면 Tooltips의 공통 확률을 사용합니다. -->
+<!-- 새 이미지 번호는 게임 시작 또는 XML 이미지 편집에서 자동 등록됩니다. 빈 Tip은 게임 설명을 사용합니다. -->
 <Tooltips chance="100">
   <Image id="001" chance="50">
     <Tip>눈보라 속에서 길을 잃었다면, 돌무더기 위에 쌓인 작은 돌탑을 찾아보세요.</Tip>
@@ -19,7 +20,7 @@
        bottom-left  bottom    bottom-right
        margin은 네 방향 공통 픽셀 여백입니다. marginLeft, marginTop,
        marginRight, marginBottom으로 각 방향을 덮어쓸 수 있습니다.
-       아래 예시는 주석 밖으로 복사하면 적용됩니다.
+       아래 예시는 참고용입니다. 자동 등록된 번호는 기존 Image 안에서 편집하고 중복 추가하지 마세요.
 
   <Image id="002" chance="30" fit="ON">
     <Tip>여기에 002번 이미지의 설명을 적으세요.</Tip>

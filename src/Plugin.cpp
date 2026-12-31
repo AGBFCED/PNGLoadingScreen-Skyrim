@@ -43,7 +43,7 @@ void startLog() {
     logPath = dir / LR"(My Games\Skyrim Special Edition\SKSE\PNGLoadingScreen.log)";
     FILE* out = nullptr;
     if (!_wfopen_s(&out, logPath.c_str(), L"wb") && out) std::fclose(out);
-    log("PNGLoadingScreen 0.11.0-rc1 / Steam %s", runtimeInfo->version);
+    log("PNGLoadingScreen 0.11.0-rc2 / Steam %s", runtimeInfo->version);
 }
 
 // Install only if the slot is unchanged. Chain earlier menu hooks.
@@ -178,11 +178,28 @@ struct Player final : se::Sink {
         customScreenChance = options.customScreenChance;
         releaseValue = reinterpret_cast<se::ReleaseValue>(
             reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + game.releaseManaged);
-        if (tips.load(options.tooltipFile))
-            log("Tooltips.xml: %u tip slots, %u ignored, %u invalid image layouts, %u invalid GIF speeds.",
-                tips.configured, tips.ignored, tips.invalidLayouts,tips.invalidSpeeds);
-        else log("Tooltips.xml missing or invalid. Keeping game text.");
         files = findImages(options.folder,options.output);
+        // DataLoaded runs even without Menu Framework. No XML I/O in the loading draw hook.
+        EditorFile xml;
+        bool valid = false;
+        try { valid = xml.open(options.tooltipFile); }
+        catch (...) { valid = false; }
+        if (valid) {
+            unsigned added = 0;
+            const auto result = xml.addMissing(files,added);
+            if (result == SettingsFile::Save::ok) {
+                if (added) log("Tooltips.xml: auto-added %u missing image slots.",added);
+                tips = std::move(xml.tips);
+            } else {
+                log("Tooltips.xml: registration failed. Check file permissions, size or external changes.");
+                tips.load(options.tooltipFile);
+            }
+        } else {
+            log("Tooltips.xml: automatic registration skipped (unreadable, invalid or duplicate IDs).");
+            tips.load(options.tooltipFile);
+        }
+        log("Tooltips.xml: %u tip slots, %u ignored, %u invalid image layouts, %u invalid GIF speeds.",
+            tips.configured, tips.ignored, tips.invalidLayouts,tips.invalidSpeeds);
         const bool available = editor.connect(GetModuleHandleW(L"SKSEMenuFramework.dll"));
         if (files.empty() && !available) { log("No PNG/GIF in slots 001..1000. Original loading menu retained."); return false; }
         if (!background.initialize(swap, options.output, upscaler)) {

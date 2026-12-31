@@ -83,6 +83,10 @@ struct EditorFile : SettingsFile {
         return true;
     }
 
+    std::string document() const {
+        return original.value_or("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Tooltips/>\r\n");
+    }
+
     static std::string encode(int id, const Tooltips::Entry& entry) {
         static constexpr const char* names[]{"top-left","top","top-right","left","center","right",
                                               "bottom-left","bottom","bottom-right"};
@@ -121,6 +125,7 @@ struct EditorFile : SettingsFile {
     // Locate just the selected element by ordinal so other entries, comments,
     // whitespace, CDATA and the BOM stay byte-for-byte intact.
     static std::string patch(std::string xml, unsigned ordinal, const std::string& replacement) {
+        const char* eol = xml.find("\r\n") == xml.npos ? "\n" : "\r\n";
         size_t cursor = 0, start = std::string::npos;
         unsigned index = 0;
         while ((cursor = xml.find('<', cursor)) != xml.npos) {
@@ -146,19 +151,61 @@ struct EditorFile : SettingsFile {
             if (start != xml.npos && (token.starts_with("</Image") || (cursor == start && empty)))
                 return xml.replace(start, end+1-start, replacement);
             if (!ordinal && token.starts_with("</Tooltips"))
-                return xml.insert(cursor, "  " + replacement + "\r\n");
+                return xml.insert(cursor, "  " + replacement + eol);
             if (!ordinal && empty && token.starts_with("<Tooltips"))
-                return xml.replace(end-1, 2, ">\r\n  " + replacement + "\r\n</Tooltips>");
+                return xml.replace(end-1, 2, std::string(">") + eol + "  " + replacement + eol + "</Tooltips>");
             cursor = end + 1;
         }
         throw std::runtime_error("XML slot");
     }
 
+    // Use the exact numbered candidates from findImages. Never remove or rewrite
+    // a configured slot, even if its file is temporarily hidden by MO2.
+    Save addMissing(const std::vector<fs::path>& files, unsigned& added) noexcept {
+        added = 0;
+        if (!writable) return Save::invalid;
+        try {
+            bool missing[maxSlot + 1]{};
+            for (const auto& file : files) {
+                const int id = slotNumber(file.stem().native());
+                if (id && !tips.entries[id].defined) missing[id] = true;
+            }
+            const char* eol = original && original->find("\r\n") == std::string::npos ? "\n" : "\r\n";
+            std::string tags;
+            unsigned count = 0;
+            for (int id = 1; id <= maxSlot; ++id) {
+                if (!missing[id]) continue;
+                if (count) tags += std::string(eol) + "  ";
+                ++count;
+                tags += "<Image id=\"" + slotName(id) + "\">";
+                tags += eol;
+                tags += "    <Tip></Tip>";
+                tags += eol;
+                tags += "  </Image>";
+            }
+            if (!count) return Save::ok;
+
+            // One append, one parse and one atomic commit, even for 1,000 files.
+            auto bytes = patch(document(),0,tags);
+            Tooltips checked;
+            if (!checked.readXml(bytes) || checked.duplicates) return Save::invalid;
+            for (int id = 1; id <= maxSlot; ++id) {
+                if (missing[id] && (!checked.entries[id].defined || !checked.entries[id].lines.empty()))
+                    return Save::invalid;
+            }
+            auto result = commit(std::move(bytes),Tooltips::maxBytes);
+            if (result == Save::ok) {
+                tips = std::move(checked);
+                added = count;
+            }
+            return result;
+        } catch (...) { return Save::io; }
+    }
+
     Save save(int id, const Tooltips::Entry& entry) noexcept {
         if (!writable || id < 1 || id > maxSlot) return Save::invalid;
         try {
-            auto bytes = patch(original.value_or("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Tooltips/>\r\n"),
-                               tips.entries[id].ordinal, encode(id, entry));
+            auto bytes = patch(document(),tips.entries[id].ordinal,encode(id,entry));
             Tooltips checked;
             if (!checked.readXml(bytes) || checked.duplicates) return Save::invalid;
             auto& stored = checked.entries[id];
