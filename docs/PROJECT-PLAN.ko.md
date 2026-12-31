@@ -6,7 +6,7 @@
 
 이 경험을 만들기 위해 **그림과 문구는 플레이어가 고르고, 레벨과 설명의 표현 방식은 현재 사용하는 게임 UI가 맡도록** 설계했다.
 
-[설치 및 설정 안내](../README.md) · [v0.11.0-rc1 변경 기획과 검증](PNGLoadingScreen-v0.11.0-rc1.md) · [버전별 배포 파일](https://github.com/AGBFCED/PNGLoadingScreen/releases)
+[설치 및 설정 안내](../README.md) · [v0.11.0-rc1 변경 기획과 검증](PNGLoadingScreen-v0.11.0-rc1.md) · [버전별 배포 파일](https://github.com/AGBFCED/PNGLoadingScreen-Skyrim/releases)
 
 > 이 문서는 프로젝트의 출발점부터 v0.11.0-rc1까지의 설계를 다룬다. 통합 이미지 폴더, 출력 크기 자동 감지, GIF별 재생 속도는 v0.11.0-rc1에서 추가한 공개 테스트 기능이다.
 

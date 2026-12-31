@@ -4,7 +4,7 @@
 
 Steam Skyrim Special Edition 1.5.97 및 1.6.1170용 SKSE 플러그인
 
-[릴리즈 및 다운로드](https://github.com/AGBFCED/PNGLoadingScreen/releases/tag/v0.11.0-rc1) · [설치와 설정 안내](https://github.com/AGBFCED/PNGLoadingScreen/blob/v0.11.0-rc1/README.md)
+[릴리즈 및 다운로드](https://github.com/AGBFCED/PNGLoadingScreen-Skyrim/releases/tag/v0.11.0-rc1) · [설치와 설정 안내](https://github.com/AGBFCED/PNGLoadingScreen-Skyrim/blob/v0.11.0-rc1/README.md)
 
 ## 1. 목표
 
